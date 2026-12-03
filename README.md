@@ -25,5 +25,8 @@ binários, texto fora de UTF-8 ou acima dos limites do worker são bloqueados.
 
 A CLI aplica regras estáticas. A API Python `audit_files` também aceita um
 analisador injetado, chamado com temperatura zero e conteúdo delimitado.
+Cada achado do analisador inclui o identificador do arquivo em `path`,
+a linha em `line` e a gravidade em `severity`. A gravidade `high`
+bloqueia a auditoria. `medium` e `low` exigem revisão manual.
 As regras e a redação cobrem padrões conhecidos. Os testes usam apenas
 dados sintéticos e não chamam um provedor LLM.
