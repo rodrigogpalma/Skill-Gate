@@ -1,7 +1,6 @@
 import argparse
 import json
 import subprocess
-from dataclasses import asdict
 
 from skill_gate.audit import Finding, audit_files
 from skill_gate.docker_runner import read_repository
@@ -15,7 +14,11 @@ def main():
         verdict, findings = audit_files(read_repository(args.repository))
     except (ValueError, OSError, subprocess.SubprocessError):
         verdict, findings = "BLOCKED", [Finding("", 0, "repository audit did not complete")]
-    print(json.dumps({"verdict": verdict, "findings": [asdict(item) for item in findings]}))
+    print(json.dumps({
+        "verdict": verdict,
+        "findings": [{"path": item.path, "line": item.line, "reason": item.reason}
+                     for item in findings],
+    }))
     return {"APPROVED": 0, "WARNING": 1, "BLOCKED": 2}[verdict]
 
 

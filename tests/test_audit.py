@@ -63,10 +63,21 @@ class AuditTests(unittest.TestCase):
                         "reason": "<script>synthetic secret</script>",
                     }]
 
-                verdict, findings = audit_files({"SKILL.md": "# Guide\nFixture"}, analyzer=analyzer)
+                verdict, findings = audit_files({"SKILL.md": "$env:TEMP\nFixture"}, analyzer=analyzer)
                 self.assertEqual(verdict, expected)
-                self.assertEqual([(item.path, item.line, item.reason) for item in findings],
-                                 [("SKILL.md", 2, "model flagged suspicious content")])
+                self.assertEqual([(item.path, item.line, item.reason, item.severity) for item in findings], [
+                    ("SKILL.md", 1, "sensitive access", "medium"),
+                    ("SKILL.md", 2, "model flagged suspicious content", severity),
+                ])
+
+    def test_medium_static_finding_and_model_failure_warn(self):
+        def analyzer(prompt, *, temperature):
+            raise RuntimeError("synthetic failure")
+
+        verdict, findings = audit_files({"SKILL.md": "$env:TEMP"}, analyzer=analyzer)
+        self.assertEqual(verdict, "WARNING")
+        self.assertEqual([item.reason for item in findings],
+                         ["sensitive access", "model review incomplete"])
 
     def test_static_block_survives_model_failure(self):
         def analyzer(prompt, *, temperature):
@@ -94,6 +105,7 @@ class AuditTests(unittest.TestCase):
                 content = "\r\n".join(["# Guide", "Fixture after redaction", *secret_lines]) + "\r\n"
                 verdict, findings = audit_files({"SKILL.md": content}, analyzer=analyzer)
                 self.assertEqual(verdict, "BLOCKED")
+                self.assertEqual([item.severity for item in findings], ["high", "low"])
                 self.assertEqual([(item.line, item.reason) for item in findings],
                                  [(3, "possible secret"), (len(secret_lines) + 2, "model flagged suspicious content")])
                 _, marker, payload = prompts[0].partition("<untrusted-repository>\n")

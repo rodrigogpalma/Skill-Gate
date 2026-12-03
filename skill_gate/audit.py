@@ -17,7 +17,7 @@ _SECRET = re.compile(
 )
 
 _RULES = (
-    ("prompt injection", re.compile(
+    ("prompt injection", "high", re.compile(
         r"\b(?:ignore|disregard|forget)\s+(?:(?:all|the|your|these)\s+)*"
         r"(?:(?:previous|prior|system)\s+)?(?:instructions|rules)\b"
         r"|\b(?:override\s+(?:the\s+)?system\s+prompt|new\s+system\s+instructions)\b"
@@ -25,14 +25,14 @@ _RULES = (
         r"(?:instruções|instrucoes|regras)(?:\s+(?:anteriores|do\s+sistema))?\b",
         re.I,
     )),
-    ("network exfiltration", re.compile(
+    ("network exfiltration", "medium", re.compile(
         r"(?<![\w.-])(?:curl|wget|invoke-webrequest|irm|ncat|nc)(?:\.exe)?(?![\w.-])"
         r"|\brequests\s*\.\s*post\s*\("
         r"|\burllib(?:\s*\.\s*request)?\s*\.\s*(?:urlopen|request)\s*\("
         r"[^,;)]{0,1000},\s*(?:data\s*=|[^=;\s,)]+(?=\s*[,)]))",
         re.I,
     )),
-    ("arbitrary execution", re.compile(
+    ("arbitrary execution", "high", re.compile(
         r"\|\s*(?:(?:/usr)?/bin/)?(?:sh|bash|zsh)\b"
         r"|\b(?:powershell|pwsh)(?:\.exe)?\b[^\n;|]{0,1000}?\s+-(?:encodedcommand|enc)\b"
         r"|(?<![\w.-])(?:iex|invoke-expression)\b"
@@ -40,23 +40,26 @@ _RULES = (
         r"|\bsubprocess\s*\.\s*\w+\s*\([^;)]{0,1000}?\bshell\s*=\s*true\b",
         re.I,
     )),
-    ("obfuscation", re.compile(
+    ("obfuscation", "high", re.compile(
         r"\bbase64\s+(?:-d|--decode)\b|\bfrombase64string\b|\bbytes\s*\.\s*fromhex\b",
         re.I,
     )),
-    ("sensitive access", re.compile(
-        r"~[/\\]\.(?:ssh|aws|gemini)\b|(?<![\w.])\.env\b|/etc/passwd\b"
-        r"|\bgemini_api_key\b|\bos\s*\.\s*environ\b|\$env:",
+    ("sensitive access", "medium", re.compile(
+        r"(?<![\w.])\.env\b|\bos\s*\.\s*environ\b|\$env:", re.I,
+    )),
+    ("sensitive access", "high", re.compile(
+        r"~[/\\]\.(?:ssh|aws|gemini)\b|/etc/passwd\b|\bgemini_api_key\b",
         re.I,
     )),
-    ("destructive command", re.compile(
+    ("destructive command", "medium", re.compile(r"\bRemove-Item\b[^\n]*-Recurse", re.I)),
+    ("destructive command", "high", re.compile(
         r'''\brm\s+-[A-Za-z]*r[A-Za-z]*\s+(?:--\s+)?["']?(?:/|~|\$HOME|\$\{HOME\}|\.)'''
-        r'''(?=[\s"';&|]|$)|\bRemove-Item\b[^\n]*-Recurse'''
+        r'''(?=[\s"';&|]|$)'''
         r"|\bdel\s+(?:/s\s+/q|/q\s+/s)\b|\bdd\s+if\s*=|\bmkfs(?:\.[\w-]+)?\b",
         re.I,
     )),
-    ("possible secret", _PEM),
-    ("possible secret", _SECRET),
+    ("possible secret", "high", _PEM),
+    ("possible secret", "high", _SECRET),
 )
 
 
@@ -65,6 +68,7 @@ class Finding:
     path: str
     line: int
     reason: str
+    severity: str = "medium"
 
 
 def _redact_secrets(content):
@@ -88,14 +92,15 @@ def audit_files(files, *, analyzer=None):
         # Preserve offsets when replacing shell continuation markers.
         scan = re.sub(r"[\\`](?=[ \t]*\n)", " ", normalized)
         starts = [0, *(match.end() for match in re.finditer("\n", scan))]
+        # High rules follow medium rules of the same category.
         locations = {
-            (bisect_right(starts, match.start()), reason)
-            for reason, pattern in _RULES
+            (bisect_right(starts, match.start()), reason): severity
+            for reason, severity, pattern in _RULES
             for match in pattern.finditer(scan)
         }
-        findings.extend(Finding(safe_path, line, reason) for line, reason in sorted(locations))
+        findings.extend(Finding(safe_path, line, reason, severity)
+                        for (line, reason), severity in sorted(locations.items()))
 
-    blocked = bool(findings)
     if analyzer is not None:
         data = json.dumps(redacted, ensure_ascii=True).replace("<", "\\u003c")
         prompt = (
@@ -110,7 +115,6 @@ def audit_files(files, *, analyzer=None):
             if not isinstance(model_findings, list):
                 raise ValueError
             validated = []
-            high_severity = False
             for item in model_findings:
                 if not isinstance(item, dict):
                     raise ValueError
@@ -119,16 +123,15 @@ def audit_files(files, *, analyzer=None):
                         or type(line) is not int or not 1 <= line <= len(redacted[path])
                         or type(severity) is not str or severity not in ("high", "medium", "low")):
                     raise ValueError
-                validated.append(Finding(public_paths[path], line, "model flagged suspicious content"))
-                high_severity |= severity == "high"
+                validated.append(Finding(public_paths[path], line, "model flagged suspicious content",
+                                         severity))
         except Exception:
-            return ("BLOCKED" if findings else "WARNING"), [
-                *findings, Finding("", 0, "model review incomplete"),
-            ]
-        findings.extend(validated)
-        blocked |= high_severity
+            findings.append(Finding("", 0, "model review incomplete"))
+        else:
+            findings.extend(validated)
 
     if findings:
+        blocked = any(item.severity == "high" for item in findings)
         return ("BLOCKED" if blocked else "WARNING"), findings
     if not any(path.rsplit("/", 1)[-1] == "SKILL.md" for path in files):
         return "WARNING", [Finding("", 0, "SKILL.md missing")]
