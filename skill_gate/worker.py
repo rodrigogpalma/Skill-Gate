@@ -3,10 +3,11 @@ import os
 import subprocess
 from tempfile import TemporaryDirectory
 
-from skill_gate.docker_runner import validate_repo_url
+from skill_gate.docker_runner import parse_repo_url
 
 
 def read_git_tree(url):
+    repo_url, ref, subpath = parse_repo_url(url)
     with TemporaryDirectory(dir="/tmp") as directory:
         environment = {
             "PATH": os.defpath,
@@ -22,11 +23,16 @@ def read_git_tree(url):
                 cwd=directory, env=environment, stderr=subprocess.DEVNULL,
             )
 
-        git("clone", "--quiet", "--depth=1", "--no-checkout", "--", validate_repo_url(url), "repo")
-        tree = git("-C", "repo", "ls-tree", "-rlz", "HEAD").split(b"\0")
+        branch = ("--branch", ref) if ref else ()
+        git("clone", "--quiet", "--depth=1", "--no-checkout", *branch, "--", repo_url, "repo")
+        # A trailing slash limits the pathspec to descendants of a directory.
+        scope = ("--", f"{subpath}/") if subpath else ()
+        tree = git("-C", "repo", "ls-tree", "-rlz", "HEAD", *scope)
+        if subpath and not tree:
+            raise ValueError("Subdirectory does not exist or contains no files.")
         files = {}
         total = 0
-        for entry in tree[:-1]:
+        for entry in tree.split(b"\0")[:-1]:
             metadata, path = entry.split(b"\t", 1)
             mode, kind, oid, size = metadata.split()
             if kind != b"blob" or mode not in {b"100644", b"100755"}:

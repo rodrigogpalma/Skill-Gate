@@ -9,6 +9,29 @@ from skill_gate.audit import audit_files
 
 
 class SecurityTests(unittest.TestCase):
+    def test_accepts_unambiguous_github_tree_url(self):
+        from skill_gate.docker_runner import validate_repo_url
+
+        url = "https://github.com/example/skills/tree/v1.2-test_1/skills/fixture"
+        self.assertEqual(validate_repo_url(url), url)
+
+    def test_rejects_ambiguous_tree_urls(self):
+        from skill_gate.docker_runner import validate_repo_url
+
+        root = "https://github.com/example/skills"
+        for suffix in (
+            "/tree/main", "/tree/main/", "/tree//skills/demo", "/tree/main//demo",
+            "/tree/main/skills//demo", "/tree/main/skills/demo/",
+            "/tree/main/skills/../demo", "/tree/main/skills/./demo",
+            "/tree/main/skills/%2e%2e/demo", "/tree/--upload-pack/skills/demo",
+            "/tree/main..next/skills/demo", "/tree/./skills/demo",
+            "/tree/main/skills\\demo", "/tree/main/skills/demo\n",
+            "/tree/main/skills/demo?x=1", "/tree/main/skills/demo#L1",
+            "/blob/main/skills/demo",
+        ):
+            with self.subTest(suffix=suffix), self.assertRaises(ValueError):
+                validate_repo_url(root + suffix)
+
     def test_rejects_github_lookalike_host(self):
         from skill_gate.docker_runner import validate_repo_url
 

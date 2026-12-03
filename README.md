@@ -23,8 +23,11 @@ Keep the trailing `.` in the build command. It tells Docker to use the
 current folder. Wait for the build to finish before running the audit.
 
 3. Run your first audit. Replace the example URL with a public GitHub
-   repository that contains a `SKILL.md` file. In PowerShell,
-   `$LASTEXITCODE` shows the audit's exit code.
+   repository that contains a `SKILL.md` file. To audit only one folder,
+   use a GitHub URL ending in `/tree/<branch-or-tag>/<folder>`, such as
+   `https://github.com/example/skills/tree/main/skills/demo`. Use a branch
+   or tag name without slashes. In PowerShell, `$LASTEXITCODE` shows the
+   audit's exit code.
 
 ```powershell
 python -B -m skill_gate https://github.com/example/skill
@@ -101,7 +104,11 @@ pasta atual. Espere o build terminar antes de rodar a auditoria.
 
 3. Rode a primeira auditoria. Troque a URL de exemplo pela de um
    repositório público do GitHub que contenha um arquivo `SKILL.md`.
-   No PowerShell, `$LASTEXITCODE` mostra o código de saída da auditoria.
+   Para auditar só uma pasta, use uma URL do GitHub que termine em
+   `/tree/<branch-ou-tag>/<pasta>`, como
+   `https://github.com/example/skills/tree/main/skills/demo`. Use um nome
+   de branch ou tag sem barras. No PowerShell, `$LASTEXITCODE` mostra o
+   código de saída da auditoria.
 
 ```powershell
 python -B -m skill_gate https://github.com/example/skill

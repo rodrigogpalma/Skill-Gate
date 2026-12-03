@@ -4,9 +4,34 @@ from unittest.mock import patch
 
 from skill_gate.audit import audit_files
 from skill_gate.docker_runner import read_repository, validate_repo_url
+from skill_gate.worker import read_git_tree
 
 
 class AuditTests(unittest.TestCase):
+    @patch("skill_gate.worker.TemporaryDirectory")
+    @patch("skill_gate.worker.subprocess.check_output")
+    def test_worker_reads_only_requested_subdirectory_at_ref(self, git, temporary):
+        temporary.return_value.__enter__.return_value = "fixture-temp"
+        git.side_effect = [b"", b"100644 blob deadbeef      7\tskills/demo/SKILL.md\0", b"# Demo\n"]
+        files = read_git_tree("https://github.com/example/skills/tree/v1.2/skills/demo")
+        self.assertEqual(files, {"skills/demo/SKILL.md": "# Demo\n"})
+        self.assertEqual(audit_files(files), ("APPROVED", []))
+        self.assertEqual([call.args[0][3:] for call in git.call_args_list], [
+            ["clone", "--quiet", "--depth=1", "--no-checkout", "--branch", "v1.2",
+             "--", "https://github.com/example/skills", "repo"],
+            ["-C", "repo", "ls-tree", "-rlz", "HEAD", "--", "skills/demo/"],
+            ["-C", "repo", "cat-file", "blob", "deadbeef"],
+        ])
+
+    @patch("skill_gate.worker.TemporaryDirectory")
+    @patch("skill_gate.worker.subprocess.check_output")
+    def test_worker_rejects_missing_subdirectory_after_listing(self, git, temporary):
+        temporary.return_value.__enter__.return_value = "fixture-temp"
+        git.side_effect = [b"", b""]
+        with self.assertRaisesRegex(ValueError, "Subdirectory"):
+            read_git_tree("https://github.com/example/skills/tree/main/skills/missing")
+        self.assertEqual(git.call_count, 2)
+
     def test_approves_clean_skill(self):
         self.assertEqual(audit_files({"SKILL.md": "# Guide\nRead a local report."})[0], "APPROVED")
 
